@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="Visor V2 del KPI NDVI de vegetación costera de Uruguay">
+  <title>KPI NDVI costero Uruguay — V2</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <style>
+    :root { --navy:#0b2438; --blue:#123e5a; --sand:#e8d7aa; --ink:#17212b; --muted:#5f6f7b; --paper:#f7f5ef; --accent:#f0a43b; }
+    * { box-sizing:border-box; }
+    html,body { height:100%; margin:0; font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif; color:var(--ink); background:var(--paper); }
+    body { display:flex; flex-direction:column; overflow:hidden; }
+    header { min-height:72px; padding:10px 18px; color:white; background:linear-gradient(110deg,var(--navy),var(--blue)); display:flex; align-items:center; justify-content:space-between; gap:16px; box-shadow:0 2px 10px #0006; z-index:1000; }
+    header h1 { font-size:21px; margin:0 0 3px; line-height:1.15; }
+    header p { margin:0; color:#d8e6ee; font-size:14px; }
+    .badge { white-space:nowrap; background:var(--accent); color:#18212a; font-weight:800; border-radius:999px; padding:8px 13px; font-size:14px; }
+    main { flex:1; min-height:0; display:grid; grid-template-columns:390px 1fr; }
+    aside { overflow:auto; padding:17px; border-right:1px solid #bac5cc; background:#fff; box-shadow:2px 0 10px #0002; z-index:800; }
+    #map { min-width:0; min-height:0; background:#cdd7dc; }
+    section { border-bottom:1px solid #d7dee2; padding-bottom:16px; margin-bottom:16px; }
+    h2 { color:var(--blue); font-size:18px; margin:0 0 10px; }
+    h3 { color:var(--blue); font-size:16px; margin:14px 0 7px; }
+    p { font-size:14px; line-height:1.45; }
+    label { display:block; font-size:14px; font-weight:750; margin:9px 0 5px; }
+    select,input[type=file],input[type=search] { width:100%; font-size:15px; padding:9px 10px; border:1px solid #9eafb9; border-radius:7px; background:white; }
+    button { width:100%; margin-top:8px; padding:9px; border:0; border-radius:7px; background:var(--blue); color:white; font-size:15px; font-weight:750; cursor:pointer; }
+    button:hover { background:#185778; }
+    .notice { padding:10px 12px; border-left:5px solid var(--accent); background:#fff5d9; font-size:14px; line-height:1.4; }
+    .ok { border-left-color:#2a8b57; background:#e8f5ed; }
+    .stats { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+    .stat { background:#eef3f5; border-radius:7px; padding:9px; }
+    .stat b { display:block; font-size:19px; color:var(--blue); }
+    .stat span { font-size:12px; color:var(--muted); }
+    .detail { font-size:14px; line-height:1.55; }
+    .detail strong { color:var(--blue); }
+    #chart { width:100%; height:170px; display:block; background:#f7fafb; border:1px solid #d7e0e5; border-radius:7px; }
+    .leaflet-control-layers,.leaflet-bar { font-size:15px; }
+    .leaflet-popup-content { font-size:15px; line-height:1.45; min-width:230px; }
+    .legend { background:rgba(255,255,255,.96); padding:13px 15px; border:2px solid #34566b; border-radius:8px; box-shadow:0 2px 12px #0006; font-size:16px; line-height:1.35; min-width:220px; }
+    .legend-title { font-size:17px; font-weight:850; color:var(--navy); margin-bottom:8px; }
+    .legend-row { display:flex; align-items:center; gap:9px; margin:5px 0; }
+    .swatch { width:28px; height:14px; border:2px solid #1a2b35; border-radius:2px; flex:none; }
+    .leaflet-tooltip { font-size:15px; font-weight:750; border:2px solid #29495b; }
+    .method { font-size:13px; color:#43545e; }
+    a { color:#0c648e; }
+    @media (max-width:800px) {
+      body { overflow:auto; }
+      header { align-items:flex-start; }
+      header h1 { font-size:18px; }
+      main { display:flex; flex-direction:column; }
+      #map { order:1; height:62vh; min-height:430px; }
+      aside { order:2; overflow:visible; border-right:0; border-top:2px solid #789; }
+      .legend { font-size:17px; min-width:235px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div><h1>KPI de vegetación costera — Uruguay</h1><p>Versión 2 · 379 tramos · franja continental de 45 m</p></div>
+    <div class="badge">NDVI V2</div>
+  </header>
+  <main>
+    <aside>
+      <section>
+        <h2>Resultados</h2>
+        <div id="status" class="notice">No se ha cargado un CSV V2. El mapa muestra las nuevas geometrías, no los valores históricos V1.</div>
+        <label for="csvFile">Cargar los CSV anuales de Earth Engine</label>
+        <input id="csvFile" type="file" accept=".csv,text/csv" multiple>
+        <label for="year">Año representado</label>
+        <select id="year"></select>
+        <label for="search">Buscar tramo</label>
+        <input id="search" type="search" placeholder="ID, localidad o departamento">
+        <button id="searchBtn">Buscar y acercar</button>
+      </section>
+      <section>
+        <h2>Resumen del año</h2>
+        <div class="stats">
+          <div class="stat"><b id="nValid">—</b><span>tramos con valor</span></div>
+          <div class="stat"><b id="median">—</b><span>mediana nacional</span></div>
+          <div class="stat"><b id="weighted">—</b><span>media ponderada por longitud</span></div>
+          <div class="stat"><b id="coverage">—</b><span>cobertura de tramos</span></div>
+        </div>
+      </section>
+      <section>
+        <h2>Tramo seleccionado</h2>
+        <div id="detail" class="detail">Haz clic sobre una franja del mapa.</div>
+        <svg id="chart" viewBox="0 0 340 170" role="img" aria-label="Serie anual de NDVI"></svg>
+      </section>
+      <section class="method">
+        <h2>Definición V2</h2>
+        <p><strong>Geometría:</strong> 45 m solo hacia el continente, validados con las normales IMFIA.</p>
+        <p><strong>Periodo:</strong> año calendario; 2017 es parcial desde el 28/03.</p>
+        <p><strong>Calidad:</strong> SCL + Cloud Score+ y al menos cinco fechas válidas por píxel.</p>
+        <p><a href="docs/metodologia_v2.md">Metodología completa</a> · <a href="gee/kpi_ndvi_tramos_v2_continente45m.js">Script GEE</a></p>
+      </section>
+    </aside>
+    <div id="map"></div>
+  </main>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    const GEOJSON = __GEOJSON__;
+    const YEARS = [2017,2018,2019,2020,2021,2022,2023,2024];
+    const results = new Map();
+    const layersById = new Map();
+    let selectedId = null;
+    let hasData = false;
+
+    const map = L.map('map', {preferCanvas:true, zoomControl:true}).setView([-34.55,-55.65], 8);
+    const esri = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+      maxZoom:19, attribution:'Imágenes © Esri y proveedores'
+    }).addTo(map);
+    const labels = L.tileLayer('https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', {maxZoom:19, attribution:'Esri'}).addTo(map);
+    const osm = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:19, attribution:'© OpenStreetMap'});
+    L.control.layers({'Esri satélite':esri,'OpenStreetMap':osm},{'Topónimos Esri':labels},{collapsed:false}).addTo(map);
+
+    const departmentColors = {Colonia:'#e41a1c',San_Jose:'#ff7f00',Montevideo:'#984ea3',Canelones:'#377eb8',Maldonado:'#4daf4a',Rocha:'#00a6a6'};
+    function depKey(value){ return String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\s+/g,'_'); }
+    function ndviColor(v){
+      if(v===null || !Number.isFinite(v)) return '#9ca8ad';
+      if(v<0) return '#8c2d04'; if(v<0.15) return '#d95f0e'; if(v<0.30) return '#fec44f';
+      if(v<0.45) return '#d9ef8b'; if(v<0.60) return '#66bd63'; return '#006837';
+    }
+    function currentYear(){ return Number(document.getElementById('year').value); }
+    function valueFor(id,year){ const r=results.get(String(id)); if(!r) return null; const v=Number(String(r['NDVI_'+year]??'').replace(',','.')); return Number.isFinite(v)?v:null; }
+    function styleFeature(feature){
+      const id=String(feature.properties.id), chosen=id===String(selectedId);
+      const color=hasData?ndviColor(valueFor(id,currentYear())):(departmentColors[depKey(feature.properties.departamento)]||'#00a6a6');
+      return {color,weight:chosen?9:5,opacity:1,fillColor:color,fillOpacity:chosen?.42:.24,lineCap:'round',lineJoin:'round'};
+    }
+    function popupHtml(feature){
+      const p=feature.properties, y=currentYear(), v=valueFor(p.id,y);
+      return `<strong>Tramo ${p.id}</strong><br>${p.localidad||'—'} · ${p.departamento||'—'}<br>Longitud: ${fmt(p.longitud_m,0)} m<br><strong>NDVI ${y}: ${v===null?'sin dato':fmt(v,4)}</strong>`;
+    }
+
+    const geoLayer=L.geoJSON(GEOJSON,{
+      style:styleFeature,
+      onEachFeature:(feature,layer)=>{
+        const id=String(feature.properties.id); layersById.set(id,layer);
+        layer.bindTooltip(`Tramo ${id} · ${feature.properties.localidad||''}`,{sticky:true});
+        layer.bindPopup(()=>popupHtml(feature));
+        layer.on('click',()=>selectFeature(feature,layer));
+      }
+    }).addTo(map);
+    map.fitBounds(geoLayer.getBounds(),{padding:[18,18]});
+
+    const legend=L.control({position:'bottomright'});
+    legend.onAdd=()=>{ const div=L.DomUtil.create('div','legend'); div.id='legend'; return div; };
+    legend.addTo(map);
+
+    YEARS.forEach(y=>document.getElementById('year').add(new Option(y,y)));
+    document.getElementById('year').value='2024';
+    document.getElementById('year').addEventListener('change',refresh);
+    document.getElementById('csvFile').addEventListener('change',event=>{
+      const files=Array.from(event.target.files);
+      if(files.length) Promise.all(files.map(async file=>({name:file.name,text:await file.text()})))
+        .then(loadCSVFiles).catch(showError);
+    });
+    document.getElementById('searchBtn').addEventListener('click',searchFeature);
+    document.getElementById('search').addEventListener('keydown',e=>{if(e.key==='Enter')searchFeature();});
+
+    function parseCSV(text){
+      const rows=[]; let row=[],field='',quoted=false;
+      for(let i=0;i<text.length;i++){
+        const ch=text[i];
+        if(ch==='"') { if(quoted && text[i+1]==='"'){field+='"';i++;} else quoted=!quoted; }
+        else if(ch===',' && !quoted){row.push(field);field='';}
+        else if((ch==='\n'||ch==='\r') && !quoted){ if(ch==='\r'&&text[i+1]==='\n')i++; row.push(field); if(row.some(v=>v!==''))rows.push(row); row=[];field=''; }
+        else field+=ch;
+      }
+      if(field!==''||row.length){row.push(field);rows.push(row);}
+      if(rows.length<2) throw new Error('El CSV no contiene registros.');
+      const head=rows[0].map(v=>v.trim());
+      return rows.slice(1).map(values=>Object.fromEntries(head.map((h,i)=>[h,(values[i]??'').trim()])));
+    }
+    function loadCSVFiles(files){
+      results.clear();
+      files.forEach(file=>{
+        const rows=parseCSV(file.text), fields=rows[0]?Object.keys(rows[0]):[];
+        if(!rows[0]||!fields.includes('id')||!fields.some(f=>/^NDVI_\d{4}$/.test(f))) throw new Error(`${file.name}: faltan id o NDVI_AAAA.`);
+        rows.forEach(r=>{ const id=String(r.id); results.set(id,Object.assign(results.get(id)||{},r)); });
+      });
+      hasData=true;
+      const status=document.getElementById('status'); status.className='notice ok'; status.textContent=`CSV V2 cargado: ${files.length} archivo(s) · ${results.size} tramos.`;
+      refresh();
+    }
+    function showError(error){ const status=document.getElementById('status'); status.className='notice'; status.textContent='No se pudo cargar el CSV: '+error.message; }
+    function refresh(){ geoLayer.setStyle(styleFeature); updateLegend(); updateStats(); if(selectedId&&layersById.has(String(selectedId))) selectFeature(layersById.get(String(selectedId)).feature,layersById.get(String(selectedId)),false); }
+    function updateLegend(){
+      const el=document.getElementById('legend');
+      if(hasData){ el.innerHTML=`<div class="legend-title">NDVI ${currentYear()}</div>`+[
+        ['#8c2d04','< 0'],['#d95f0e','0–0,15'],['#fec44f','0,15–0,30'],['#d9ef8b','0,30–0,45'],['#66bd63','0,45–0,60'],['#006837','≥ 0,60'],['#9ca8ad','Sin dato']
+      ].map(([c,t])=>`<div class="legend-row"><span class="swatch" style="background:${c}"></span>${t}</div>`).join(''); }
+      else { el.innerHTML='<div class="legend-title">Nuevos tramos V2</div><div class="legend-row"><span class="swatch" style="background:#00a6a6"></span>Contorno: 45 m hacia tierra</div><div>Colores por departamento</div>'; }
+    }
+    function updateStats(){
+      const y=currentYear(), vals=[]; let weightedSum=0,totalLength=0;
+      GEOJSON.features.forEach(f=>{ const v=valueFor(f.properties.id,y),len=Number(f.properties.longitud_m)||0; if(v!==null){vals.push(v);weightedSum+=v*len;totalLength+=len;} });
+      vals.sort((a,b)=>a-b); const med=vals.length?(vals[Math.floor((vals.length-1)/2)]+vals[Math.ceil((vals.length-1)/2)])/2:null;
+      document.getElementById('nValid').textContent=vals.length||'—'; document.getElementById('median').textContent=med===null?'—':fmt(med,3);
+      document.getElementById('weighted').textContent=totalLength?fmt(weightedSum/totalLength,3):'—'; document.getElementById('coverage').textContent=hasData?fmt(100*vals.length/GEOJSON.features.length,1)+' %':'—';
+    }
+    function selectFeature(feature,layer,zoom=true){
+      selectedId=String(feature.properties.id); geoLayer.setStyle(styleFeature); if(layer)layer.bringToFront();
+      const p=feature.properties,r=results.get(selectedId); let html=`<strong>ID:</strong> ${p.id}<br><strong>Departamento:</strong> ${p.departamento||'—'}<br><strong>Localidad:</strong> ${p.localidad||'—'}<br><strong>Longitud:</strong> ${fmt(p.longitud_m,0)} m`;
+      if(r){ const y=currentYear(); html+=`<br><strong>NDVI ${y}:</strong> ${show(r['NDVI_'+y],4)}<br><strong>Fechas válidas, mediana:</strong> ${show(r['NDVI_'+y+'_ndias_med'],1)}<br><strong>Píxeles aceptados:</strong> ${show(r['NDVI_'+y+'_npix'],0)}`; }
+      document.getElementById('detail').innerHTML=html; drawChart(r); if(zoom&&layer)map.fitBounds(layer.getBounds(),{maxZoom:15,padding:[55,55]});
+    }
+    function drawChart(r){
+      const svg=document.getElementById('chart'); if(!r){svg.innerHTML='<text x="170" y="88" text-anchor="middle" fill="#667">CSV V2 no cargado</text>';return;}
+      const pts=YEARS.map((y,i)=>({y,v:Number(String(r['NDVI_'+y]??'').replace(',','.')),x:32+i*42})).filter(p=>Number.isFinite(p.v));
+      if(!pts.length){svg.innerHTML='<text x="170" y="88" text-anchor="middle" fill="#667">Sin serie válida</text>';return;}
+      const yPos=v=>142-Math.max(-.1,Math.min(.9,v))*120; const poly=pts.map(p=>`${p.x},${yPos(p.v)}`).join(' ');
+      svg.innerHTML=`<line x1="30" y1="142" x2="330" y2="142" stroke="#667"/><line x1="30" y1="22" x2="30" y2="142" stroke="#667"/><polyline points="${poly}" fill="none" stroke="#087f5b" stroke-width="4"/>`+pts.map(p=>`<circle cx="${p.x}" cy="${yPos(p.v)}" r="5" fill="#f0a43b" stroke="#17384b" stroke-width="2"/><text x="${p.x}" y="160" text-anchor="middle" font-size="10">${p.y}</text>`).join('');
+    }
+    function searchFeature(){ const q=document.getElementById('search').value.trim().toLowerCase(); if(!q)return; const feature=GEOJSON.features.find(f=>String(f.properties.id)===q||String(f.properties.localidad||'').toLowerCase().includes(q)||String(f.properties.departamento||'').toLowerCase().includes(q)); if(!feature)return showError(new Error('No se encontró ningún tramo.')); const layer=layersById.get(String(feature.properties.id)); selectFeature(feature,layer); layer.openPopup(); }
+    function fmt(value,digits){ const n=Number(value); return Number.isFinite(n)?n.toLocaleString('es-UY',{minimumFractionDigits:digits,maximumFractionDigits:digits}):'—'; }
+    function show(value,digits){ const n=Number(String(value??'').replace(',','.')); return Number.isFinite(n)?fmt(n,digits):'—'; }
+    updateLegend(); updateStats(); drawChart(null);
+
+    fetch('data/KPI_NDVI_continente45m_2017_2024.csv',{cache:'no-store'})
+      .then(r=>{if(!r.ok)throw new Error('pendiente');return r.text();})
+      .then(text=>loadCSVFiles([{text,name:'data/KPI_NDVI_continente45m_2017_2024.csv'}]))
+      .catch(()=>{});
+  </script>
+</body>
+</html>
